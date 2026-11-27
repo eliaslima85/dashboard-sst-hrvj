@@ -824,7 +824,7 @@
       <div class="section-block">
         <div class="section-block-title">
           <span class="dot" style="background:var(--blue-accent)"></span><h3>🎯 Indicadores-Chave de SST</h3><span class="subtitle">Conformidade e acidentalidade, consolidados a partir das 6 planilhas</span>
-          <select id="indicadores-vinculo-filter" class="select" style="margin-left:auto;" title="Filtra o cálculo de 'Acidentes por 100 Funcionários' por vínculo">
+          <select id="indicadores-vinculo-filter" class="select" style="margin-left:auto;" title="Filtra o gráfico de 'Acidentes por 100 Funcionários' (Comparativo por Setor) por vínculo">
             <option value="">Acidentes: Todos (CLT + Terceirizados)</option>
             <option value="CLT">Acidentes: Só CLT</option>
             <option value="Terceiros">Acidentes: Só Terceirizados</option>
@@ -6419,13 +6419,11 @@ function barChartFromEntries(canvasId, entries, color) {
 
 function renderIndicadoresSST(ctx, vinculoFilter) {
   const ind = computeIndicadoresSST(ctx, vinculoFilter);
-  const vinculoSub = vinculoFilter === 'CLT' ? 'só CLT' : vinculoFilter === 'Terceiros' ? 'só terceirizados' : 'CLT + terceirizados';
 
   renderKpiRow('kpi-indicadores', [
     { label: 'Conformidade ASO', value: ind.asoConformidadePct.toFixed(0) + '%', color: higherBetterColor(ind.asoConformidadePct), trendKey: 'ind_aso_conformidade', trendValue: ind.asoConformidadePct, betterWhen: 'higher' },
     { label: 'Conformidade Vacinal', value: ind.vacinaConformidadePct === null ? '—' : ind.vacinaConformidadePct.toFixed(0) + '%', color: ind.vacinaConformidadePct === null ? 'var(--text-muted)' : higherBetterColor(ind.vacinaConformidadePct), trendKey: 'ind_vacina_conformidade', trendValue: ind.vacinaConformidadePct === null ? undefined : ind.vacinaConformidadePct, betterWhen: 'higher' },
     { label: 'Acidentes com Afastamento', value: ind.acidentesAfastamentoPct.toFixed(0) + '%', color: lowerBetterColor(ind.acidentesAfastamentoPct, 20, 40), trendKey: 'ind_acidentes_afastamento', trendValue: ind.acidentesAfastamentoPct, betterWhen: 'lower' },
-    { label: 'Acidentes por 100 Funcionários', value: ind.acidentesPor100 === null ? '—' : ind.acidentesPor100.toFixed(1), color: ind.acidentesPor100 === null ? 'var(--text-muted)' : 'var(--amber-warning)', trendKey: 'ind_acidentes_por100', trendValue: ind.acidentesPor100 === null ? undefined : ind.acidentesPor100, betterWhen: 'lower', sub: ind.acidentesPor100 === null ? 'sem dados de quadro de terceirizados' : vinculoSub },
     { label: 'Conformidade Extintores', value: ind.extintorConformidadePct === null ? '—' : ind.extintorConformidadePct.toFixed(0) + '%', color: ind.extintorConformidadePct === null ? 'var(--text-muted)' : higherBetterColor(ind.extintorConformidadePct), trendKey: 'ind_extintor_conformidade', trendValue: ind.extintorConformidadePct === null ? undefined : ind.extintorConformidadePct, betterWhen: 'higher', info: 'Percentual de extintores (última vistoria) sem recarga/teste hidrostático vencido.' },
     // "Absenteísmo"/"Acidentalidade (último mês)" só entram quando a
     // planilha oficial já tem algum dado — card vazio com "sem dado" só
