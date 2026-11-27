@@ -952,6 +952,18 @@
         </div>
       </div>
       <p id="absenteismo-oficial-vazio" style="display:none;color:var(--text-muted);font-size:13px;">Nenhum mês alimentado ainda na planilha oficial (aba ABSENTEÍSMO).</p>
+
+      <div class="section-block" id="section-absenteismo-detalhe" style="display:none;">
+        <div class="section-block-title"><span class="dot" style="background:#8B5CF6"></span><h3>📋 Absenteísmo — Detalhamento por Registro</h3><span class="subtitle">Dias perdidos e CIDs mais frequentes, por setor e função</span></div>
+        <div id="filters-absenteismo"></div>
+        <div class="indicator-row" id="indicators-absenteismo"></div>
+        <div class="charts-row">
+          <div class="chart-card"><h3>Dias perdidos por Setor</h3><div style="height:260px;"><canvas id="chart-absenteismo-setor"></canvas></div></div>
+          <div class="chart-card"><h3>Dias perdidos por Função</h3><div style="height:260px;"><canvas id="chart-absenteismo-funcao"></canvas></div></div>
+        </div>
+        <div class="chart-card"><h3>Principais CIDs</h3><div style="height:260px;"><canvas id="chart-absenteismo-cids"></canvas></div></div>
+      </div>
+      <p id="absenteismo-detalhe-vazio" style="display:none;color:var(--text-muted);font-size:13px;">Nenhum registro individual de afastamento carregado.</p>
     </section>
 
     <!-- ACIDENTES -->
@@ -1909,6 +1921,20 @@ function groupCount(records, field) {
 
 function topEntries(map, n) {
   return Object.entries(map).sort((a, b) => b[1] - a[1]).slice(0, n || 10);
+}
+
+// Como groupCount, mas soma um campo numérico (ex: dias perdidos) por
+// categoria, em vez de contar ocorrências.
+function groupSum(records, groupField, valueField) {
+  const map = {};
+  records.forEach(r => {
+    const v = r[groupField];
+    if (v === null || v === undefined || v === '' || isSpreadsheetErrorValue(v)) return;
+    const key = String(v);
+    const val = parseFloat(String(r[valueField] || '').replace(',', '.')) || 0;
+    map[key] = (map[key] || 0) + val;
+  });
+  return map;
 }
 
 function bucketizeCounts(records, field, defs) {
@@ -2988,6 +3014,54 @@ function renderAbsenteismoOficialChart(doAno) {
   });
 }
 
+// Detalhamento por registro individual de afastamento (data.absenteismo.all)
+// — fica junto do indicador oficial, mas é independente dele: usa os
+// registros crus (setor/função/CID/dias), não a tabela BASE HISTÓRICA
+// agregada por mês. Filtro por Período/Setor/Função pedido pelo Carlos
+// depois de notar que sumiu quando o painel foi consolidado pro indicador
+// oficial.
+function renderAbsenteismoAnalytics(records) {
+  const sectionEl = document.getElementById('section-absenteismo-detalhe');
+  const vazioEl = document.getElementById('absenteismo-detalhe-vazio');
+  if (!sectionEl) return;
+  if (!records || !records.length) {
+    sectionEl.style.display = 'none';
+    if (vazioEl) vazioEl.style.display = '';
+    return;
+  }
+  sectionEl.style.display = '';
+  if (vazioEl) vazioEl.style.display = 'none';
+
+  const categoricalFields = [];
+  if (records.some(r => r.setor !== null && r.setor !== undefined && String(r.setor).trim() !== '')) {
+    categoricalFields.push({ field: 'setor', label: 'Setor' });
+  }
+  if (records.some(r => r.funcao !== null && r.funcao !== undefined && String(r.funcao).trim() !== '')) {
+    categoricalFields.push({ field: 'funcao', label: 'Função' });
+  }
+
+  renderFilterBar('filters-absenteismo', records, {
+    dateField: 'data_emissao',
+    categoricalFields
+  }, (filtered) => drawAbsenteismoAnalytics(filtered));
+}
+
+function drawAbsenteismoAnalytics(records) {
+  const totalDias = records.reduce((s, r) => s + (parseFloat(String(r.periodo_dias || '').replace(',', '.')) || 0), 0);
+  renderIndicatorRow('indicators-absenteismo', [
+    { label: 'Registros de afastamento', value: records.length, color: 'var(--amber-warning)' },
+    { label: 'Dias perdidos (soma)', value: Math.round(totalDias * 10) / 10, color: 'var(--red-critical)' },
+  ]);
+
+  const porSetor = topEntries(groupSum(records, 'setor', 'periodo_dias'), 8).reverse();
+  barChartFromEntries('chart-absenteismo-setor', porSetor, '#F59E0B');
+
+  const porFuncao = topEntries(groupSum(records, 'funcao', 'periodo_dias'), 8).reverse();
+  barChartFromEntries('chart-absenteismo-funcao', porFuncao, '#8B5CF6');
+
+  topNBarChart('chart-absenteismo-cids', records, 'cid', 10, '#C00000');
+}
+
 // Mesmo padrão de renderAbsenteismoOficial, só que pra taxa de
 // acidentalidade (aba ACIDENTE DO TRABALHO da planilha de gestão —
 // NUMERADOR = acidentes no mês, DENOMINADOR = funcionários no mês).
@@ -4034,17 +4108,21 @@ function renderVacinasGroup(asos, groupField, groupFieldLabel) {
   // usada em Acidentes, classifyVinculoLabel) — só aparece se o campo
   // "vinculo" existir preenchido; a planilha de Terceirizados nem tem essa
   // coluna (já é 100% terceiros), então nesse grupo o filtro nunca aparece.
-  const filterEl = document.getElementById('filters-vacinas');
   const temVinculo = current.some(r => r.vinculo !== null && r.vinculo !== undefined && String(r.vinculo).trim() !== '');
-  if (temVinculo) {
-    const currentComVinculo = current.map(r => ({ ...r, _vinculo_clt_terceiros: classifyVinculoLabel(r.vinculo) || '—' }));
-    renderFilterBar('filters-vacinas', currentComVinculo, {
-      categoricalFields: [{ field: '_vinculo_clt_terceiros', label: 'Vínculo' }]
-    }, (filtered) => drawVacinasAnalytics(filtered, vaccineDefsPresent, groupField, groupFieldLabel));
-  } else {
-    if (filterEl) filterEl.innerHTML = '';
-    drawVacinasAnalytics(current, vaccineDefsPresent, groupField, groupFieldLabel);
+  const currentComVinculo = temVinculo
+    ? current.map(r => ({ ...r, _vinculo_clt_terceiros: classifyVinculoLabel(r.vinculo) || '—' }))
+    : current;
+
+  const categoricalFields = [];
+  if (groupField && current.some(r => r[groupField] !== null && r[groupField] !== undefined && String(r[groupField]).trim() !== '')) {
+    categoricalFields.push({ field: groupField, label: groupFieldLabel ? labelize(groupFieldLabel) : 'Setor' });
   }
+  if (temVinculo) categoricalFields.push({ field: '_vinculo_clt_terceiros', label: 'Vínculo' });
+
+  renderFilterBar('filters-vacinas', currentComVinculo, {
+    dateField,
+    categoricalFields
+  }, (filtered) => drawVacinasAnalytics(filtered, vaccineDefsPresent, groupField, groupFieldLabel));
 }
 
 function renderVacinasAnalytics(data) {
@@ -6457,6 +6535,7 @@ function renderDashboardBody(data) {
 
   renderAtendimentoAnalytics(data.atendimento.all);
   renderAbsenteismoOficial(data.absenteismoOficial.all);
+  renderAbsenteismoAnalytics(data.absenteismo.all);
   renderAcidentesAnalytics(data.acidentes.all, data.acidentesOficial.all);
   renderExtintorAnalytics(data.extintor.all);
   renderVacinasAnalytics(data);
