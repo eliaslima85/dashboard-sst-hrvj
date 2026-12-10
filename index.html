@@ -1326,9 +1326,15 @@
       <h3>📄 Relatório de Acidentes (PDF)</h3>
       <button class="btn" id="pdf-report-acidentes-modal-close">✕</button>
     </div>
-    <div class="filter-field" style="margin-bottom:16px;">
-      <label>Setor</label>
-      <select id="pdf-report-acidentes-setor" style="width:100%;font-family:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);"></select>
+    <div style="display:flex;gap:10px;margin-bottom:16px;">
+      <div class="filter-field" style="flex:1;">
+        <label>Setor</label>
+        <select id="pdf-report-acidentes-setor" style="width:100%;font-family:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);"></select>
+      </div>
+      <div class="filter-field" style="flex:1;">
+        <label>Vínculo</label>
+        <select id="pdf-report-acidentes-vinculo" style="width:100%;font-family:inherit;font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--text);"></select>
+      </div>
     </div>
     <div style="display:flex;gap:10px;margin-bottom:16px;">
       <div class="filter-field" style="flex:1;">
@@ -6113,6 +6119,10 @@ function populatePdfReportAcidentesFiltros() {
   document.getElementById('pdf-report-acidentes-setor').innerHTML =
     '<option value="__todos__">Todos os setores</option>' + setores.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
 
+  const vinculos = uniqueValues(records, 'vinculo');
+  document.getElementById('pdf-report-acidentes-vinculo').innerHTML =
+    '<option value="__todos__">Todos os vínculos</option>' + vinculos.map(v => `<option value="${esc(v)}">${esc(v)}</option>`).join('');
+
   const anos = [...new Set(records.map(r => { const d = parseYMD(r.data_acidente); return d ? d.getFullYear() : null; }).filter(Boolean))].sort((a, b) => b - a);
   document.getElementById('pdf-report-acidentes-ano').innerHTML =
     '<option value="__todos__">Todos os anos</option>' + anos.map(a => `<option value="${a}">${a}</option>`).join('');
@@ -6121,10 +6131,11 @@ function populatePdfReportAcidentesFiltros() {
     '<option value="__todos__">Todos os meses</option>' + MONTH_LABELS.map((m, i) => `<option value="${i + 1}">${m}</option>`).join('');
 }
 
-function getFiltradosAcidentes(setor, ano, mes) {
+function getFiltradosAcidentes(setor, ano, mes, vinculo) {
   const all = (RAW_DATA && RAW_DATA.acidentes && RAW_DATA.acidentes.all) || [];
   return all.filter(r => {
     if (setor !== '__todos__' && r.setor !== setor) return false;
+    if (vinculo && vinculo !== '__todos__' && r.vinculo !== vinculo) return false;
     const d = parseYMD(r.data_acidente);
     if (ano !== '__todos__') {
       if (!d || String(d.getFullYear()) !== ano) return false;
@@ -6136,8 +6147,9 @@ function getFiltradosAcidentes(setor, ano, mes) {
 
 // Total de acidentes por mês, sempre da série COMPLETA do setor (não só o
 // período filtrado) — mesmo raciocínio do comparativo mensal de Inspeção.
-function computeAcidentesSerieMensal(records, setor) {
-  const doSetor = setor === '__todos__' ? records : records.filter(r => r.setor === setor);
+function computeAcidentesSerieMensal(records, setor, vinculo) {
+  let doSetor = setor === '__todos__' ? records : records.filter(r => r.setor === setor);
+  if (vinculo && vinculo !== '__todos__') doSetor = doSetor.filter(r => r.vinculo === vinculo);
   const porMes = {};
   doSetor.forEach(r => {
     const d = parseYMD(r.data_acidente);
@@ -6157,7 +6169,8 @@ function renderPdfPreviewAcidentes() {
   const setor = document.getElementById('pdf-report-acidentes-setor').value;
   const ano = document.getElementById('pdf-report-acidentes-ano').value;
   const mes = document.getElementById('pdf-report-acidentes-mes').value;
-  const filtrados = getFiltradosAcidentes(setor, ano, mes);
+  const vinculo = document.getElementById('pdf-report-acidentes-vinculo').value;
+  const filtrados = getFiltradosAcidentes(setor, ano, mes, vinculo);
   if (!filtrados.length) {
     el.innerHTML = '<div class="pdf-preview-title">Pré-visualização</div><div class="pdf-preview-empty">Nenhum acidente encontrado nesse filtro.</div>';
     return;
@@ -6178,14 +6191,15 @@ function renderPdfPreviewAcidentes() {
   `;
 }
 
-async function generateAcidentesPdf(setor, ano, mes) {
-  const filtrados = getFiltradosAcidentes(setor, ano, mes);
+async function generateAcidentesPdf(setor, ano, mes, vinculo) {
+  const filtrados = getFiltradosAcidentes(setor, ano, mes, vinculo);
   if (!filtrados.length) {
     alert('Nenhum acidente encontrado pra esse filtro — não há o que incluir no PDF.');
     return;
   }
   const s = computeAcidentesStats(filtrados);
   const setorLabel = setor === '__todos__' ? 'Todos os setores' : setor;
+  const vinculoLabel = !vinculo || vinculo === '__todos__' ? 'Todos os vínculos' : vinculo;
   const periodoLabel = ano === '__todos__' ? 'Todo o período' : (mes === '__todos__' ? ano : `${MONTH_LABELS[+mes - 1]}/${ano}`);
 
   const logoDataUrl = await loadLogoDataUrl();
@@ -6196,7 +6210,7 @@ async function generateAcidentesPdf(setor, ano, mes) {
   const usableWidth = pageWidth - marginX * 2;
 
   drawPdfHeader(doc, logoDataUrl, 'Relatório de Acidentes de Trabalho',
-    `Setor: ${setorLabel}   •   Período: ${periodoLabel}   •   Gerado em ${new Date().toLocaleDateString('pt-BR')}`);
+    `Setor: ${setorLabel}   •   Vínculo: ${vinculoLabel}   •   Período: ${periodoLabel}   •   Gerado em ${new Date().toLocaleDateString('pt-BR')}`);
 
   let y = 122;
   const cardGap = 12;
@@ -6210,7 +6224,7 @@ async function generateAcidentesPdf(setor, ano, mes) {
   ].forEach((k, i) => drawPdfKpiCard(doc, marginX + i * (cardW + cardGap), y, cardW, cardH, k.value, k.label, k.color));
   y += cardH + 24;
 
-  const serie = computeAcidentesSerieMensal((RAW_DATA && RAW_DATA.acidentes && RAW_DATA.acidentes.all) || [], setor);
+  const serie = computeAcidentesSerieMensal((RAW_DATA && RAW_DATA.acidentes && RAW_DATA.acidentes.all) || [], setor, vinculo);
   const topEntriesList = [s.topSetor && ['Setor: ' + s.topSetor[0], s.topSetor[1]], s.topTurno && ['Turno: ' + s.topTurno[0], s.topTurno[1]], s.topAgente && ['Agente: ' + s.topAgente[0], s.topAgente[1]], s.topParte && ['Parte do corpo: ' + s.topParte[0], s.topParte[1]]].filter(Boolean);
   const chartH = 170;
   const showMensal = serie.length > 1;
@@ -6282,14 +6296,15 @@ document.getElementById('pdf-report-acidentes-modal-close').addEventListener('cl
 document.getElementById('pdf-report-acidentes-modal-backdrop').addEventListener('click', () => {
   document.getElementById('pdf-report-acidentes-modal').style.display = 'none';
 });
-['pdf-report-acidentes-setor', 'pdf-report-acidentes-ano', 'pdf-report-acidentes-mes'].forEach(id => {
+['pdf-report-acidentes-setor', 'pdf-report-acidentes-ano', 'pdf-report-acidentes-mes', 'pdf-report-acidentes-vinculo'].forEach(id => {
   document.getElementById(id).addEventListener('change', renderPdfPreviewAcidentes);
 });
 document.getElementById('pdf-report-acidentes-download').addEventListener('click', () => {
   const setor = document.getElementById('pdf-report-acidentes-setor').value;
   const ano = document.getElementById('pdf-report-acidentes-ano').value;
   const mes = document.getElementById('pdf-report-acidentes-mes').value;
-  generateAcidentesPdf(setor, ano, mes);
+  const vinculo = document.getElementById('pdf-report-acidentes-vinculo').value;
+  generateAcidentesPdf(setor, ano, mes, vinculo);
 });
 
 // Logo do hospital embutida como data URI (base64) — evita depender de um
