@@ -475,6 +475,37 @@
   }
   .empty-state .icon{font-size:32px;margin-bottom:10px;}
 
+  /* ---------- TABELA EDITÁVEL (Gestores) ---------- */
+  .cell-input{
+    width:100%;border:1px solid transparent;background:transparent;color:var(--text);
+    font-family:inherit;font-size:12.8px;padding:5px 7px;border-radius:6px;
+    transition:border-color .15s ease,background .15s ease;
+  }
+  .cell-input:hover{border-color:var(--border);}
+  .cell-input:focus{border-color:var(--blue-accent);background:var(--card);outline:none;}
+  .cell-select{
+    border:1px solid var(--border);background:var(--card);color:var(--text);
+    font-family:inherit;font-size:12.5px;padding:5px 7px;border-radius:6px;cursor:pointer;
+  }
+  .cell-select:focus{border-color:var(--blue-accent);outline:none;}
+  .toggle-switch{position:relative;display:inline-block;width:38px;height:21px;vertical-align:middle;}
+  .toggle-switch input{opacity:0;width:0;height:0;}
+  .toggle-switch .slider{
+    position:absolute;cursor:pointer;inset:0;background:color-mix(in srgb, var(--text-muted) 35%, var(--bg));
+    border-radius:20px;transition:background .15s ease;
+  }
+  .toggle-switch .slider::before{
+    content:"";position:absolute;height:15px;width:15px;left:3px;bottom:3px;
+    background:#fff;border-radius:50%;transition:transform .15s ease;
+  }
+  .toggle-switch input:checked + .slider{background:var(--green-good);}
+  .toggle-switch input:checked + .slider::before{transform:translateX(17px);}
+  .btn-icon-danger{
+    background:none;border:none;cursor:pointer;color:var(--text-muted);font-size:14px;padding:4px 8px;border-radius:6px;
+    transition:color .15s ease,background .15s ease;
+  }
+  .btn-icon-danger:hover{color:var(--red-critical);background:var(--red-critical-soft);}
+
   .subnav{display:flex;gap:8px;margin-bottom:16px;flex-wrap:wrap;}
   .subnav button{
     font-family:inherit;font-size:12.5px;font-weight:600;
@@ -773,6 +804,7 @@
       </ul>
     </li>
     <li><button data-panel="documentos"><span class="dot"></span><span class="nav-label">Documentos</span></button></li>
+    <li><button data-panel="gestores"><span class="dot"></span><span class="nav-label">Gestores</span></button></li>
   </ul>
   <div class="sidebar-footer">Dados via Google Sheets<br>Atualização automática ao carregar a página<br><button class="btn" id="btn-open-debug" style="margin-top:8px;font-size:10.5px;padding:4px 8px;">🔍 Diagnóstico técnico</button></div>
 </aside>
@@ -1247,6 +1279,29 @@
       <div class="section-block">
         <div class="section-block-title"><span class="dot" style="background:var(--green-good)"></span><h3>📚 Biblioteca de Documentos</h3><span class="subtitle">Busque e abra o link de cada documento</span></div>
         <div id="table-documentos"></div>
+      </div>
+    </section>
+
+    <!-- GESTORES -->
+    <section class="panel" id="panel-gestores">
+      <div class="section-block">
+        <div class="section-block-title">
+          <span class="dot" style="background:var(--blue-accent)"></span><h3>👥 Gestores por Setor</h3>
+          <span class="subtitle">Edite nome, e-mail e o disparo automático do relatório mensal</span>
+          <button class="btn btn-primary" id="btn-add-gestor" style="margin-left:auto;">+ Adicionar gestor</button>
+        </div>
+        <p style="font-size:12px;color:var(--text-muted);margin:-8px 0 16px;">
+          Cada edição é salva direto na planilha ao sair do campo. O disparo automático do relatório mensal por e-mail ainda está sendo construído — por enquanto, marcar "Sim" aqui só guarda a preferência, não envia nada ainda.
+        </p>
+        <div id="gestores-save-status" style="font-size:12px;color:var(--green-good);min-height:16px;margin-bottom:8px;"></div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr>
+              <th>Setor</th><th>Gestor</th><th>E-mail</th><th>Disparo automático</th><th>Frequência</th><th>Último envio</th><th></th>
+            </tr></thead>
+            <tbody id="table-gestores-body"></tbody>
+          </table>
+        </div>
       </div>
     </section>
 
@@ -4469,6 +4524,157 @@ function renderDocumentosAnalytics(records) {
 }
 
 /* ============================================================================
+   GESTORES POR SETOR (tabela editável — salva direto na planilha)
+   ============================================================================ */
+let GESTORES_RECORDS = [];
+
+function gestoresJsonpAction(action, params) {
+  const url = getAppsScriptUrl();
+  const qs = new URLSearchParams(Object.assign({ action }, params)).toString();
+  return jsonpFetch(url + '?' + qs);
+}
+
+function showGestoresSaveStatus(msg, isError) {
+  const el = document.getElementById('gestores-save-status');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.color = isError ? 'var(--red-critical)' : 'var(--green-good)';
+  if (msg) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 2500);
+}
+
+async function reloadGestores() {
+  try {
+    const resp = await gestoresJsonpAction('data', { key: 'gestores', force: '1' });
+    if (resp && resp.data && resp.data.all) {
+      GESTORES_RECORDS = resp.data.all;
+      if (RAW_DATA && RAW_DATA.gestores) RAW_DATA.gestores.all = resp.data.all;
+      renderGestoresTable(GESTORES_RECORDS);
+    }
+  } catch (e) {
+    showGestoresSaveStatus('Não deu pra recarregar a lista: ' + e.message, true);
+  }
+}
+
+function renderGestores(records) {
+  GESTORES_RECORDS = records.slice();
+  renderGestoresTable(GESTORES_RECORDS);
+
+  const addBtn = document.getElementById('btn-add-gestor');
+  if (addBtn && !addBtn._wired) {
+    addBtn._wired = true;
+    addBtn.addEventListener('click', async () => {
+      addBtn.disabled = true;
+      try {
+        await gestoresJsonpAction('addGestor', { setor: '', nome: '', email: '', disparo: 'NAO', frequencia: '1' });
+        await reloadGestores();
+        showGestoresSaveStatus('Gestor adicionado — preencha os campos abaixo.');
+        const firstInput = document.querySelector('#table-gestores-body tr:last-child input.cell-input');
+        if (firstInput) firstInput.focus();
+      } catch (e) {
+        showGestoresSaveStatus('Erro ao adicionar: ' + e.message, true);
+      } finally {
+        addBtn.disabled = false;
+      }
+    });
+  }
+}
+
+function renderGestoresTable(records) {
+  const tbody = document.getElementById('table-gestores-body');
+  if (!tbody) return;
+
+  const sorted = records.slice().sort((a, b) => (a.setor || '').localeCompare(b.setor || '', 'pt-BR'));
+
+  if (!sorted.length) {
+    tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:24px;">Nenhum gestor cadastrado ainda — clique em "+ Adicionar gestor".</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = sorted.map(rec => `
+    <tr data-row="${rec.row}">
+      <td><input class="cell-input" data-field="setor" value="${esc(rec.setor)}" placeholder="Setor"></td>
+      <td><input class="cell-input" data-field="nome" value="${esc(rec.nome)}" placeholder="Nome do gestor"></td>
+      <td><input class="cell-input" data-field="email" value="${esc(rec.email)}" placeholder="email@isgh.org.br"></td>
+      <td>
+        <label class="toggle-switch" title="Disparo automático mensal (em construção)">
+          <input type="checkbox" data-field="disparo" ${rec.disparoAutomatico ? 'checked' : ''}>
+          <span class="slider"></span>
+        </label>
+      </td>
+      <td>
+        <select class="cell-select" data-field="frequencia">
+          <option value="1" ${rec.frequenciaMeses === 1 ? 'selected' : ''}>A cada mês</option>
+          <option value="2" ${rec.frequenciaMeses === 2 ? 'selected' : ''}>A cada 2 meses</option>
+          <option value="3" ${rec.frequenciaMeses === 3 ? 'selected' : ''}>A cada 3 meses</option>
+        </select>
+      </td>
+      <td style="color:var(--text-muted);">${rec.ultimoEnvio ? formatDateBR(parseYMD(rec.ultimoEnvio)) : 'Nunca'}</td>
+      <td><button class="btn-icon-danger" data-action="delete" title="Remover gestor">🗑</button></td>
+    </tr>
+  `).join('');
+}
+
+(function wireGestoresTable() {
+  const tbody = document.getElementById('table-gestores-body');
+  if (!tbody) return;
+
+  const getRowNum = (el) => parseInt(el.closest('tr').dataset.row, 10);
+
+  tbody.addEventListener('blur', async (e) => {
+    const input = e.target.closest('input.cell-input');
+    if (!input) return;
+    const row = getRowNum(input);
+    const field = input.dataset.field;
+    try {
+      await gestoresJsonpAction('saveGestor', { row, [field]: input.value });
+      const rec = GESTORES_RECORDS.find(r => r.row === row);
+      if (rec) rec[field] = input.value;
+      showGestoresSaveStatus('Salvo ✓');
+    } catch (err) {
+      showGestoresSaveStatus('Erro ao salvar: ' + err.message, true);
+    }
+  }, true);
+
+  tbody.addEventListener('change', async (e) => {
+    const toggle = e.target.closest('input[data-field="disparo"]');
+    const select = e.target.closest('select[data-field="frequencia"]');
+    if (!toggle && !select) return;
+    const el = toggle || select;
+    const row = getRowNum(el);
+    const field = el.dataset.field;
+    const value = toggle ? (toggle.checked ? 'SIM' : 'NAO') : select.value;
+    try {
+      await gestoresJsonpAction('saveGestor', { row, [field === 'disparo' ? 'disparo' : 'frequencia']: value });
+      const rec = GESTORES_RECORDS.find(r => r.row === row);
+      if (rec) {
+        if (field === 'disparo') rec.disparoAutomatico = value === 'SIM';
+        else rec.frequenciaMeses = parseInt(value, 10);
+      }
+      showGestoresSaveStatus('Salvo ✓');
+    } catch (err) {
+      showGestoresSaveStatus('Erro ao salvar: ' + err.message, true);
+    }
+  });
+
+  tbody.addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-action="delete"]');
+    if (!btn) return;
+    const row = getRowNum(btn);
+    const rec = GESTORES_RECORDS.find(r => r.row === row);
+    if (!confirm('Remover o gestor de "' + (rec ? rec.setor : '') + '"?')) return;
+    btn.disabled = true;
+    try {
+      await gestoresJsonpAction('deleteGestor', { row });
+      await reloadGestores();
+      showGestoresSaveStatus('Gestor removido.');
+    } catch (err) {
+      showGestoresSaveStatus('Erro ao remover: ' + err.message, true);
+      btn.disabled = false;
+    }
+  });
+})();
+
+/* ============================================================================
    KPIs + GRÁFICOS DA VISÃO GERAL
    ============================================================================ */
 function formatDateBR(d) {
@@ -5351,6 +5557,7 @@ const DOMAIN_FALLBACKS = {
   vacinasTerceiros: { all: [] },
   absenteismoOficial: { all: [] },
   acidentesOficial: { all: [] },
+  gestores: { all: [] },
 };
 const DOMAIN_LABELS = {
   atendimento: 'Atendimento Médico',
@@ -5363,6 +5570,7 @@ const DOMAIN_LABELS = {
   vacinasTerceiros: 'Vacinas — Terceiros',
   absenteismoOficial: 'Absenteísmo — Indicador Oficial',
   acidentesOficial: 'Acidentes — Indicador Oficial',
+  gestores: 'Gestores',
 };
 
 let CURRENT_WARNINGS = [];
@@ -6615,6 +6823,8 @@ function renderDashboardBody(data) {
   if (subnavDocumentosEl) subnavDocumentosEl.innerHTML = '';
   const todosDocumentos = Object.keys(data.documentos).filter(k => k !== 'treinamentos').reduce((acc, k) => acc.concat(data.documentos[k] || []), []);
   renderDocumentosAnalytics(todosDocumentos);
+
+  renderGestores((data.gestores && data.gestores.all) || []);
 
   addCopyChartButtons();
   applySectionAccentColors();
