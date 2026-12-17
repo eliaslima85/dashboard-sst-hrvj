@@ -6944,70 +6944,45 @@ async function loadDashboard(forceRefresh) {
   }
   const url = getAppsScriptUrl();
   const domains = Object.keys(DOMAIN_FALLBACKS);
-  const prefix = usedCache ? 'Mostrando dados salvos — atualizando… ' : 'Carregando planilhas… ';
 
-  // Tenta trazer TODOS os domínios numa única requisição/execução do Apps
-  // Script (action=dataAll) — bem mais rápido que 1 requisição por planilha
-  // (eram 11 idas e vindas até o script.google.com, cada uma pagando seu
-  // próprio overhead de execução, boa parte enfileirada pelo limite de
-  // conexões simultâneas do navegador). Cada domínio dentro dela continua
-  // isolado/cacheado no backend, então uma planilha com erro não derruba as
-  // outras. Se o Code.gs ainda não tiver essa ação (versão antiga ainda não
-  // reimplantada) ou a resposta vier num formato inesperado, cai pro método
-  // antigo (1 chamada por domínio) — zero regressão enquanto o backend não
-  // for atualizado.
-  metaEl.textContent = prefix + '(1 requisição)';
-  let combined = null;
-  try {
-    combined = await jsonpFetch(url + '?action=dataAll' + (forceRefresh ? '&force=1' : ''));
-  } catch (e) { combined = null; }
+  // 1 requisição por domínio, em paralelo — isso deixa o Apps Script
+  // rodar várias EXECUÇÕES de verdade simultâneas (cada planilha pesada
+  // computada ao mesmo tempo que as outras). Já tentamos consolidar isso
+  // numa única requisição (action=dataAll), mas aí as 11 planilhas passam
+  // a ser computadas uma atrás da outra DENTRO da mesma execução quando o
+  // cache está frio — bem mais lento no total do que rodar em paralelo,
+  // mesmo pagando o overhead de 11 idas e vindas separadas. Por isso
+  // voltamos pro modelo antigo.
+  let loadedCount = 0;
+  const pending = new Set(domains);
+  const updateProgress = () => {
+    const pendingLabels = [...pending].map(k => DOMAIN_LABELS[k] || k).join(', ');
+    const prefix = usedCache ? 'Mostrando dados salvos — atualizando… ' : 'Carregando planilhas… ';
+    metaEl.textContent = pending.size
+      ? `${prefix}${loadedCount}/${domains.length} concluídas (aguardando: ${pendingLabels})`
+      : `${prefix}${loadedCount}/${domains.length} concluídas`;
+  };
+  updateProgress();
+
+  const results = await Promise.allSettled(
+    domains.map(key => jsonpFetch(url + '?action=data&key=' + key + (forceRefresh ? '&force=1' : '')).finally(() => {
+      loadedCount++; pending.delete(key); updateProgress();
+    }))
+  );
 
   const data = { generated_at: new Date().toISOString(), _errors: [] };
   const failedDomains = [];
-
-  if (combined && combined.ok && combined.domains) {
-    domains.forEach(key => {
-      const r = combined.domains[key];
-      if (r && !r.error && r.data !== undefined) {
-        data[key] = r.data;
-        if (r._errors && r._errors.length) data._errors.push(...r._errors);
-      } else {
-        failedDomains.push(key);
-        data[key] = DOMAIN_FALLBACKS[key];
-        data._errors.push(key + ': ' + ((r && r.error) || 'falha desconhecida'));
-      }
-    });
-    metaEl.textContent = `${prefix}${domains.length}/${domains.length} concluídas`;
-  } else {
-    // Fallback: 1 requisição por domínio (comportamento anterior).
-    let loadedCount = 0;
-    const pending = new Set(domains);
-    const updateProgress = () => {
-      const pendingLabels = [...pending].map(k => DOMAIN_LABELS[k] || k).join(', ');
-      metaEl.textContent = pending.size
-        ? `${prefix}${loadedCount}/${domains.length} concluídas (aguardando: ${pendingLabels})`
-        : `${prefix}${loadedCount}/${domains.length} concluídas`;
-    };
-    updateProgress();
-
-    const results = await Promise.allSettled(
-      domains.map(key => jsonpFetch(url + '?action=data&key=' + key + (forceRefresh ? '&force=1' : '')).finally(() => {
-        loadedCount++; pending.delete(key); updateProgress();
-      }))
-    );
-
-    domains.forEach((key, i) => {
-      const r = results[i];
-      if (r.status === 'fulfilled' && r.value && !r.value.error && r.value.data !== undefined) {
-        data[key] = r.value.data;
-        if (r.value._errors && r.value._errors.length) data._errors.push(...r.value._errors);
-      } else {
-        failedDomains.push(key);
-        data[key] = DOMAIN_FALLBACKS[key];
-        data._errors.push(key + ': ' + (r.status === 'rejected' ? r.reason.message : (r.value && r.value.error) || 'falha desconhecida'));
-      }
-    });
-  }
+  domains.forEach((key, i) => {
+    const r = results[i];
+    if (r.status === 'fulfilled' && r.value && !r.value.error && r.value.data !== undefined) {
+      data[key] = r.value.data;
+      if (r.value._errors && r.value._errors.length) data._errors.push(...r.value._errors);
+    } else {
+      failedDomains.push(key);
+      data[key] = DOMAIN_FALLBACKS[key];
+      data._errors.push(key + ': ' + (r.status === 'rejected' ? r.reason.message : (r.value && r.value.error) || 'falha desconhecida'));
+    }
+  });
   if (data.absenteismo && data.absenteismo.all) {
     data.absenteismo.all = fixAbsenteismoSwappedDates(data.absenteismo.all);
   }
