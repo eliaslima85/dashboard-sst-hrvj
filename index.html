@@ -1291,7 +1291,7 @@
           <button class="btn btn-primary" id="btn-add-gestor" style="margin-left:auto;">+ Adicionar gestor</button>
         </div>
         <p style="font-size:12px;color:var(--text-muted);margin:-8px 0 16px;">
-          Cada edição é salva direto na planilha ao sair do campo. O disparo automático do relatório mensal por e-mail ainda está sendo construído — por enquanto, marcar "Sim" aqui só guarda a preferência, não envia nada ainda.
+          Cada edição é salva direto na planilha ao sair do campo. Marcando "Sim" no disparo automático, o setor passa a receber o relatório por e-mail sozinho, na frequência escolhida — mas isso só começa a rodar de verdade depois que alguém rodar <code>instalarGatilhoDisparoMensal()</code> uma vez no Apps Script. Use "🧪 Testar PDF" pra baixar o relatório de qualquer setor sem enviar e-mail nenhum.
         </p>
         <div id="gestores-save-status" style="font-size:12px;color:var(--green-good);min-height:16px;margin-bottom:8px;"></div>
         <div class="table-wrap">
@@ -4609,7 +4609,10 @@ function renderGestoresTable(records) {
         </select>
       </td>
       <td style="color:var(--text-muted);">${rec.ultimoEnvio ? formatDateBR(parseYMD(rec.ultimoEnvio)) : 'Nunca'}</td>
-      <td><button class="btn-icon-danger" data-action="delete" title="Remover gestor">🗑</button></td>
+      <td style="white-space:nowrap;">
+        <button class="btn" data-action="testpdf" style="font-size:11px;padding:4px 8px;" title="Baixa o PDF deste setor no navegador, sem enviar e-mail">🧪 Testar PDF</button>
+        <button class="btn-icon-danger" data-action="delete" title="Remover gestor">🗑</button>
+      </td>
     </tr>
   `).join('');
 }
@@ -4657,8 +4660,20 @@ function renderGestoresTable(records) {
   });
 
   tbody.addEventListener('click', async (e) => {
-    const btn = e.target.closest('button[data-action="delete"]');
-    if (!btn) return;
+    const deleteBtn = e.target.closest('button[data-action="delete"]');
+    const testBtn = e.target.closest('button[data-action="testpdf"]');
+    if (!deleteBtn && !testBtn) return;
+
+    if (testBtn) {
+      const tr = testBtn.closest('tr');
+      const setor = tr.querySelector('input[data-field="setor"]').value.trim();
+      if (!setor) { showGestoresSaveStatus('Preencha o Setor antes de testar.', true); return; }
+      const url = getAppsScriptUrl() + '?action=downloadReportPdf&setor=' + encodeURIComponent(setor);
+      window.open(url, '_blank');
+      return;
+    }
+
+    const btn = deleteBtn;
     const row = getRowNum(btn);
     const rec = GESTORES_RECORDS.find(r => r.row === row);
     if (!confirm('Remover o gestor de "' + (rec ? rec.setor : '') + '"?')) return;
